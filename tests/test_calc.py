@@ -1521,6 +1521,69 @@ class TestDewpointFromSpecificHumidity:
         assert is_decreasing, "Dewpoint should decrease as pressure increases"
 
 
+class TestDewpointFromRelativeHumidity:
+    """Test the dewpoint_from_relative_humidity function."""
+
+    def test_dewpoint_at_saturation_equals_temperature(self):
+        """At 100% relative humidity (rh=1.0), dewpoint equals air temperature."""
+        temps = np.array([220.0, 250.0, 273.15, 293.15, 310.0])
+        tds = calc.dewpoint_from_relative_humidity(temps, np.ones_like(temps))
+        np.testing.assert_allclose(tds, temps, rtol=1e-12, atol=1e-12)
+
+    def test_dewpoint_known_values(self):
+        """Matches Bolton (1980) inversion at standard reference states."""
+        # Bolton (1980) eq. 10 exact inverse at (20 C, 50%), (30 C, 75%), (0 C, 50%)
+        temps = np.array([293.15, 303.15, 273.15])
+        rhs = np.array([0.5, 0.75, 0.5])
+        expected = np.array([282.420086, 298.238412, 263.958692])
+        tds = calc.dewpoint_from_relative_humidity(temps, rhs)
+        np.testing.assert_allclose(tds, expected, atol=1e-5)
+        # Forward-inverse identity: e_s(Td) == RH * e_s(T)
+        e_from_td = calc.saturation_vapor_pressure(tds - 273.15)
+        e_from_rh = rhs * calc.saturation_vapor_pressure(temps - 273.15)
+        np.testing.assert_allclose(e_from_td, e_from_rh, rtol=1e-12, atol=1e-12)
+
+    def test_dewpoint_matches_specific_humidity_roundtrip(self):
+        """Consistent with specific_humidity_from_relative_humidity -> dewpoint."""
+        levels = xr.DataArray([1000.0, 850.0, 700.0, 500.0], dims=["level"])
+        temps = xr.DataArray([303.15, 292.15, 281.15, 263.15], dims=["level"])
+        rhs = xr.DataArray([0.75, 0.65, 0.50, 0.40], dims=["level"])
+
+        q = calc.specific_humidity_from_relative_humidity(temps, rhs, levels)
+        td_via_q = calc.dewpoint_from_specific_humidity(levels, q)
+        td_direct = calc.dewpoint_from_relative_humidity(temps, rhs)
+
+        xr.testing.assert_allclose(td_direct, td_via_q, rtol=1e-10, atol=1e-10)
+
+    def test_dewpoint_monotonic_in_relative_humidity(self):
+        """Dewpoint increases strictly with relative humidity at fixed temperature."""
+        rhs = [0.1, 0.3, 0.5, 0.7, 0.9, 1.0]
+        tds = [calc.dewpoint_from_relative_humidity(295.0, rh) for rh in rhs]
+        assert np.all(np.diff(tds) > 0)
+
+    def test_dewpoint_nonpositive_rh_returns_nan(self):
+        """Zero or negative relative humidity yields NaN without warnings."""
+        res = calc.dewpoint_from_relative_humidity(
+            np.array([295.0, 295.0]), np.array([0.0, -0.1])
+        )
+        assert np.isnan(res).all()
+
+    def test_dewpoint_preserves_dask_laziness(self):
+        """Dask-backed DataArrays stay lazy and match eager results."""
+        temps = xr.DataArray(
+            np.array([[295.0, 300.0], [285.0, 290.0]]), dims=["latitude", "longitude"]
+        )
+        rhs = xr.DataArray(
+            np.array([[0.5, 0.8], [0.4, 0.9]]), dims=["latitude", "longitude"]
+        )
+        eager = calc.dewpoint_from_relative_humidity(temps, rhs)
+        lazy = calc.dewpoint_from_relative_humidity(
+            temps.chunk({"latitude": 1}), rhs.chunk({"latitude": 1})
+        )
+        assert lazy.chunks is not None
+        xr.testing.assert_allclose(lazy.compute(), eager)
+
+
 class TestLandfallDetection:
     """Test landfall detection functions."""
 

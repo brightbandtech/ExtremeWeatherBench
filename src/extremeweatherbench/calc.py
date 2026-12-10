@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Sequence
-from typing import Literal
+from typing import Literal, overload
 
 import numpy as np
 import numpy.typing as npt
@@ -526,7 +526,29 @@ def find_land_intersection(
     return xr.where(overlap, 1, 0)
 
 
-def dewpoint_from_specific_humidity(pressure: float, specific_humidity: float) -> float:
+@overload
+def dewpoint_from_specific_humidity(
+    pressure: float, specific_humidity: float
+) -> float: ...
+
+
+@overload
+def dewpoint_from_specific_humidity(
+    pressure: xr.DataArray | float, specific_humidity: xr.DataArray
+) -> xr.DataArray: ...
+
+
+@overload
+def dewpoint_from_specific_humidity(
+    pressure: npt.NDArray[np.floating] | float,
+    specific_humidity: npt.NDArray[np.floating],
+) -> npt.NDArray[np.floating]: ...
+
+
+def dewpoint_from_specific_humidity(
+    pressure: float | npt.NDArray[np.floating] | xr.DataArray,
+    specific_humidity: float | npt.NDArray[np.floating] | xr.DataArray,
+) -> float | npt.NDArray[np.floating] | xr.DataArray:
     r"""Calculate dewpoint from specific humidity.
 
     This computation follows the methodology used in
@@ -555,6 +577,54 @@ def dewpoint_from_specific_humidity(pressure: float, specific_humidity: float) -
     e = pressure * w / (w + epsilon)
     T_d = B_BOLTON * np.log(e / sat_press_0c) / (A_BOLTON - np.log(e / sat_press_0c))
     return T_d + KELVIN_TO_CELSIUS
+
+
+@overload
+def dewpoint_from_relative_humidity(
+    air_temperature: float, relative_humidity: float
+) -> float: ...
+
+
+@overload
+def dewpoint_from_relative_humidity(
+    air_temperature: xr.DataArray, relative_humidity: xr.DataArray | float
+) -> xr.DataArray: ...
+
+
+@overload
+def dewpoint_from_relative_humidity(
+    air_temperature: npt.NDArray[np.floating],
+    relative_humidity: npt.NDArray[np.floating] | float,
+) -> npt.NDArray[np.floating]: ...
+
+
+def dewpoint_from_relative_humidity(
+    air_temperature: float | npt.NDArray[np.floating] | xr.DataArray,
+    relative_humidity: float | npt.NDArray[np.floating] | xr.DataArray,
+) -> float | npt.NDArray[np.floating] | xr.DataArray:
+    r"""Calculate dewpoint temperature from air temperature and relative humidity.
+
+    Inverts the Bolton (1980) saturation vapor pressure relation using
+    $e = \text{RH} \cdot e_s(T)$, where
+    $\ln(e / e_0) = \ln(\text{RH}) + \frac{17.67\, T_C}{T_C + 243.5}$ and
+
+    $$T_d = \frac{243.5 \ln(e / e_0)}{17.67 - \ln(e / e_0)} + 273.15$$
+
+    Args:
+        air_temperature: Air temperature in Kelvin.
+        relative_humidity: Relative humidity as a dimensionless fraction in
+            (0, 1] (divide percent values by 100 before calling).
+
+    Returns:
+        Dewpoint temperature in Kelvin, preserving input type and Dask laziness.
+    """
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t_celsius = air_temperature - KELVIN_TO_CELSIUS
+        log_ratio = np.log(relative_humidity) + (
+            A_BOLTON * t_celsius / (t_celsius + B_BOLTON)
+        )
+        t_dew = B_BOLTON * log_ratio / (A_BOLTON - log_ratio)
+    return t_dew + KELVIN_TO_CELSIUS
 
 
 def find_landfalls(
