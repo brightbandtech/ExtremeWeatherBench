@@ -1052,3 +1052,107 @@ def test_cbss_attrs_not_copied_from_cape(sample_dataset, monkeypatch):
         "units": "m^3/s^3",
     }
     np.testing.assert_allclose(result.values, 20000.0)
+
+
+def _convective_sounding_dataset():
+    """Build a convective sounding dataset with consistent Td, q, and RH (%)."""
+    from extremeweatherbench import calc, constants
+
+    levels = np.array([1000.0, 925.0, 850.0, 700.0, 500.0, 300.0, 200.0])
+    temperature_k = np.array([303.15, 297.15, 292.15, 281.15, 263.15, 236.15, 218.15])
+    rh_percent = np.array([75.0, 72.0, 65.0, 50.0, 40.0, 30.0, 25.0])
+    geopotential = (
+        np.array([100.0, 800.0, 1500.0, 3100.0, 5700.0, 9400.0, 12100.0])
+        * constants.GRAVITY
+    )
+
+    coords = {
+        "valid_time": pd.date_range("2021-06-20", periods=1, freq="6h"),
+        "latitude": [35.0],
+        "longitude": [-97.0],
+        "level": levels,
+    }
+    dims = ["valid_time", "latitude", "longitude", "level"]
+    t_da = xr.DataArray(temperature_k[None, None, None, :], dims=dims, coords=coords)
+    rh_da = xr.DataArray(rh_percent[None, None, None, :], dims=dims, coords=coords)
+    z_da = xr.DataArray(geopotential[None, None, None, :], dims=dims, coords=coords)
+    q_da = calc.specific_humidity_from_relative_humidity(
+        t_da, rh_da / 100.0, t_da["level"]
+    )
+    td_da = calc.dewpoint_from_specific_humidity(t_da["level"], q_da)
+
+    sfc = t_da.isel(level=0, drop=True)
+    base = xr.Dataset(
+        {
+            "air_temperature": t_da,
+            "geopotential": z_da,
+            "eastward_wind": xr.full_like(t_da, 20.0),
+            "northward_wind": xr.full_like(t_da, 0.0),
+            "surface_eastward_wind": xr.full_like(sfc, 0.0),
+            "surface_northward_wind": xr.full_like(sfc, 0.0),
+            "air_pressure_at_mean_sea_level": xr.full_like(sfc, 101000.0),
+        }
+    )
+    return base, td_da, q_da, rh_da
+
+
+class TestCravenBrooksDewpointDerivation:
+    """Test moisture-to-dewpoint handling in CravenBrooksSignificantSevere."""
+
+    def test_cbss_relative_humidity_matches_dewpoint_and_specific_humidity(self):
+        """CBSS from relative_humidity (%) matches dewpoint and specific_humidity."""
+        from unittest.mock import Mock
+
+        base, td_da, q_da, rh_da = _convective_sounding_dataset()
+        case = Mock(start_date=pd.Timestamp("2021-06-20"))
+        cbss = derived.CravenBrooksSignificantSevere()
+
+        res_td = cbss.derive_variable(base.assign(dewpoint_temperature=td_da), case)
+        res_q = cbss.derive_variable(base.assign(specific_humidity=q_da), case)
+        res_rh = cbss.derive_variable(base.assign(relative_humidity=rh_da), case)
+
+        assert float(res_td.values.item()) > 10000.0
+        np.testing.assert_allclose(res_q.values, res_td.values, rtol=1e-10)
+        np.testing.assert_allclose(res_rh.values, res_td.values, rtol=1e-10)
+
+    def test_cbss_prefers_specific_humidity_when_both_present(self):
+        """When both specific_humidity and relative_humidity exist, q is used."""
+        from unittest.mock import Mock
+
+        base, td_da, q_da, rh_da = _convective_sounding_dataset()
+        case = Mock(start_date=pd.Timestamp("2021-06-20"))
+        cbss = derived.CravenBrooksSignificantSevere()
+
+        res_ref = cbss.derive_variable(base.assign(dewpoint_temperature=td_da), case)
+        res_both = cbss.derive_variable(
+            base.assign(specific_humidity=q_da, relative_humidity=rh_da), case
+        )
+        np.testing.assert_allclose(res_both.values, res_ref.values, rtol=1e-10)
+
+        # Even if relative_humidity carries inconsistent values, specific_humidity
+        # takes precedence because it is the declared required variable.
+        res_q_precedence = cbss.derive_variable(
+            base.assign(specific_humidity=q_da, relative_humidity=rh_da * 0.5), case
+        )
+        np.testing.assert_allclose(res_q_precedence.values, res_ref.values, rtol=1e-10)
+
+    def test_cbss_does_not_mutate_input_dataset(self):
+        """Deriving dewpoint does not insert dewpoint_temperature into input ds."""
+        from unittest.mock import Mock
+
+        base, _, _, rh_da = _convective_sounding_dataset()
+        ds = base.assign(relative_humidity=rh_da)
+        case = Mock(start_date=pd.Timestamp("2021-06-20"))
+
+        _ = derived.CravenBrooksSignificantSevere().derive_variable(ds, case)
+        assert "dewpoint_temperature" not in ds.data_vars
+
+    def test_cbss_missing_moisture_variable_raises_key_error(self):
+        """Missing dewpoint, specific_humidity, and relative_humidity raises."""
+        from unittest.mock import Mock
+
+        base, _, _, _ = _convective_sounding_dataset()
+        case = Mock(start_date=pd.Timestamp("2021-06-20"))
+
+        with pytest.raises(KeyError, match="No variable to compute dewpoint"):
+            derived.CravenBrooksSignificantSevere().derive_variable(base, case)

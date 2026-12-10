@@ -351,27 +351,26 @@ class CravenBrooksSignificantSevere(DerivedVariable):
             # Reverse and load to ensure contiguous arrays for Numba
             logger.info("Reversing pressure levels")
             data = data.isel(level=slice(None, None, -1))
-        # calculate dewpoint temperature if not present
-        if "dewpoint_temperature" not in data.data_vars:
-            # using relative humidity if present
-            if "relative_humidity" in data.data_vars:
-                data["dewpoint_temperature"] = data[
-                    "relative_humidity"
-                ] * calc.saturation_vapor_pressure(data["air_temperature"])
-            # or using specific humidity if present
-            elif "specific_humidity" in data.data_vars:
-                data["dewpoint_temperature"] = calc.dewpoint_from_specific_humidity(
-                    data["level"], data["specific_humidity"]
-                )
-            # and if neither are present, raise an error
-            else:
-                raise KeyError("No variable to compute dewpoint temperature.")
+        # Calculate dewpoint temperature if not present
+        if "dewpoint_temperature" in data.data_vars:
+            dewpoint_temperature = data["dewpoint_temperature"]
+        elif "specific_humidity" in data.data_vars:
+            dewpoint_temperature = calc.dewpoint_from_specific_humidity(
+                data["level"], data["specific_humidity"]
+            )
+        elif "relative_humidity" in data.data_vars:
+            # EWB relative_humidity is stored in percent (0-100).
+            dewpoint_temperature = calc.dewpoint_from_relative_humidity(
+                data["air_temperature"], data["relative_humidity"] / 100
+            )
+        else:
+            raise KeyError("No variable to compute dewpoint temperature.")
         layer_depth = self.layer_depth
         # Compute CAPE (geopotential in m²/s²)
         cape = sc.compute_mixed_layer_cape(
             pressure=data["level"],
             temperature=data["air_temperature"],
-            dewpoint=data["dewpoint_temperature"],
+            dewpoint=dewpoint_temperature,
             geopotential=data["geopotential"],
             pressure_dim="level",
             depth=layer_depth,
