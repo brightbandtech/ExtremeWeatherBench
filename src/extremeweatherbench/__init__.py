@@ -23,6 +23,7 @@ __getattr__, __dir__, __all__ = lazy.attach(
         "constants",
         "defaults",
         "derived",
+        "diagnostics",
         "evaluate",
         "inputs",
         "metrics",

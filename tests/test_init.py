@@ -43,6 +43,13 @@ class TestModuleImports:
 
         assert isinstance(derived, types.ModuleType)
 
+    def test_diagnostics_is_lazy_submodule(self):
+        """Test that diagnostics is reachable as ewb.diagnostics."""
+        import extremeweatherbench as ewb
+
+        assert "diagnostics" in ewb.__all__
+        assert isinstance(ewb.diagnostics, types.ModuleType)
+
     def test_defaults_is_module(self):
         """Test that defaults is an actual module, not a SimpleNamespace."""
         from extremeweatherbench import defaults
