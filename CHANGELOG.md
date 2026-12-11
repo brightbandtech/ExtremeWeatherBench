@@ -20,6 +20,11 @@ commits. Prefer this changelog when writing GitHub release notes.
   netCDF can't store, such as the `LSR` target's `report_type_mapping` dict,
   are stored as JSON strings in the netCDF files
   ([#437](https://github.com/brightbandtech/ExtremeWeatherBench/pull/437)).
+- `diagnostics.RegionalMean`, a first diagnostic: it reduces an aligned
+  forecast and target to their regional-mean series over the points they
+  share (cos-lat weighted on grids, a plain mean over stations), without the
+  `lead_time` x `valid_time` padding
+  ([#449](https://github.com/brightbandtech/ExtremeWeatherBench/pull/449)).
 
 ## [1.1.1] - 2026-10-15
 
