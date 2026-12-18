@@ -4944,6 +4944,21 @@ class TestEarlySignal:
         result = m._compute_metric(forecast, target)
         assert not bool(result.any().values)
 
+    def test_target_masking_applied_when_overlap_target_threshold_is_zero(self):
+        """An overlap_target_threshold of 0 still masks the forecast."""
+        m = self._make_metric(
+            comparison_operator=">",
+            forecast_threshold=0.5,
+            overlap_target_threshold=0.0,
+            spatial_aggregation="any",
+        )
+        forecast, target = self._make_forecast_target(
+            forecast_vals=[[0.9, 0.9]],
+            target_vals=[[0.0, 0.0]],
+        )
+        result = m._compute_metric(forecast, target)
+        assert not bool(result.any().values)
+
     def test_overlap_target_threshold_differs_from_forecast_threshold(self):
         """overlap_target_threshold can be different from forecast_threshold."""
         m = self._make_metric(

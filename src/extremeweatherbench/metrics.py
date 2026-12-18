@@ -1084,7 +1084,7 @@ class EarlySignal(BaseMetric):
         forecast_detection_mask = self.comparison_operator(
             forecast, self.forecast_threshold
         ).where(~forecast.isnull())
-        if self.overlap_target_threshold:
+        if self.overlap_target_threshold is not None:
             target_detection_mask = self.comparison_operator(
                 target, self.overlap_target_threshold
             ).where(~target.isnull())
